@@ -1,49 +1,21 @@
-# go-api
+🏗️ Project Architecture
 
-Desenvolvi uma API RESTful Go (Golang), focada em escalabilidade e performance.
-A aplicação utiliza uma Arquitetura em Camadas (Clean Architecture) e é totalmente containerizada com Docker, garantindo um ambiente de produção consistente.
+The project was built following single-responsibility principles, facilitating testing and maintenance:
 
-🚀 Tecnologias Utilizadas
+    Controller: Responsible for the entry interface (HTTP), parameter validation, and client response.
 
-    Linguagem: GoLang.
+    UseCase: The core layer where the application's business logic resides.
 
-    Web Framework: Gin Gonic para roteamento de alta performance e manipulação de middleware.
+    Repository: The infrastructure layer that abstracts communication with PostgreSQL.
 
-    Banco de Dados: PostgreSQL para persistência de dados relacional.
+    Model: Data structure and response definitions.
 
-    Containerização: Uso de Docker para o gerenciamento de serviços através de containers.
+🛠️ Features
 
-🏗️ Arquitetura do Projeto
+The API provides the following endpoints for product management:
 
-O projeto foi construído seguindo princípios de responsabilidade única, facilitando testes e manutenção:
+    GET /products: Lists all products registered in the database.
 
-    Controller: Responsável pela interface de entrada (HTTP), validação de parâmetros e resposta ao cliente.
+    GET /product/:productId: Fetches the details of a specific product by its ID, including data type validations.
 
-    UseCase: Camada central onde reside a lógica de negócio da aplicação.
-
-    Repository: Camada de infraestrutura que abstrai a comunicação com o PostgreSQL.
-
-    Model: Definições de estruturas de dados e resposta.
-
-🛠️ Funcionalidades
-
-A API fornece os seguintes endpoints para gerenciamento de produtos:
-
-    GET /products: Lista todos os produtos cadastrados no banco de dados.
-
-    GET /product/:productId: Busca os detalhes de um produto específico através de seu ID, incluindo validações de tipo de dado.
-
-    POST /product: Criação de novos produtos com validação de payload JSON.
-
-🐳 Como Executar com Docker
-
-    Certifique-se de ter o Docker instalado e o Docker Desktop rodando.
-
-    1. Subir o Banco de Dados primeiro
-    docker-compose up -d go_db
-    
-    2. Subir a API
-    docker-compose up -d go-app
-    
-
-    A API estará disponível em: `http://localhost:8000`
+    POST /product: Creates new products with JSON payload validation.

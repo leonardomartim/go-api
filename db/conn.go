@@ -1,35 +1,46 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
-	
+	"net"
+	"net/url"
+
 	_ "github.com/lib/pq"
 )
 
-const (
-	host     = "go_db"
-	port     = 5432
-	user     = "postgres"
-	password = "1234"
-	dbname   = "postgres"
-)
+// Config contains the PostgreSQL connection settings.
+type Config struct {
+	Host     string
+	Port     string
+	User     string
+	Password string
+	Name     string
+	SSLMode  string
+}
 
-func ConnectDB() (*sql.DB, error) {
-	psqlInfo := fmt.Sprintf("host=%s port=%d user=%s "+
-		"password=%s dbname=%s sslmode=disable",
-		host, port, user, password, dbname)
-	db, err := sql.Open("postgres", psqlInfo)
+// Connect opens and verifies a PostgreSQL connection.
+func Connect(ctx context.Context, config Config) (*sql.DB, error) {
+	connectionURL := &url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(config.User, config.Password),
+		Host:   net.JoinHostPort(config.Host, config.Port),
+		Path:   config.Name,
+	}
+	parameters := connectionURL.Query()
+	parameters.Set("sslmode", config.SSLMode)
+	connectionURL.RawQuery = parameters.Encode()
+
+	connection, err := sql.Open("postgres", connectionURL.String())
 	if err != nil {
-		panic(err)
+		return nil, fmt.Errorf("open database: %w", err)
 	}
 
-	err = db.Ping()
-	if err != nil {
-		panic(err)
+	if err := connection.PingContext(ctx); err != nil {
+		connection.Close()
+		return nil, fmt.Errorf("ping database: %w", err)
 	}
 
-	fmt.Println("Connected to " + dbname)
-
-	return db, nil
+	return connection, nil
 }

@@ -1,95 +1,66 @@
 package repository
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+
 	"go-api/model"
 )
 
+// ErrProductNotFound indicates that no product exists for the requested ID.
+var ErrProductNotFound = errors.New("product not found")
+
+// ProductRepository stores products in PostgreSQL.
 type ProductRepository struct {
 	connection *sql.DB
 }
 
-func NewProductRepository(connection *sql.DB) ProductRepository {
-	return ProductRepository{
-		connection: connection,
-	}
+func NewProductRepository(connection *sql.DB) *ProductRepository {
+	return &ProductRepository{connection: connection}
 }
 
-func (pr *ProductRepository) GetProducts() ([]model.Product, error) {
-
-	query := "SELECT id, product_name, price FROM product"
-	rows, err := pr.connection.Query(query)
+func (repository *ProductRepository) GetProducts(ctx context.Context) ([]model.Product, error) {
+	const query = `SELECT id, product_name, price FROM product ORDER BY id`
+	rows, err := repository.connection.QueryContext(ctx, query)
 	if err != nil {
-		fmt.Println(err)
-		return []model.Product{}, err
+		return nil, fmt.Errorf("query products: %w", err)
 	}
+	defer rows.Close()
 
-	var productList []model.Product
-	var productObj model.Product
-
+	products := make([]model.Product, 0)
 	for rows.Next() {
-		err = rows.Scan(
-			&productObj.ID,
-			&productObj.Name,
-			&productObj.Price,
-		)
-		if err != nil {
-			fmt.Println(err)
-			return []model.Product{}, err
+		var product model.Product
+		if err := rows.Scan(&product.ID, &product.Name, &product.Price); err != nil {
+			return nil, fmt.Errorf("scan product: %w", err)
 		}
-
-		productList = append(productList, productObj)
+		products = append(products, product)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate products: %w", err)
 	}
 
-	rows.Close()
-
-	return productList, nil
-
+	return products, nil
 }
 
-func (pr *ProductRepository) CreateProduct(product model.Product) (int, error) {
-
+func (repository *ProductRepository) CreateProduct(ctx context.Context, product model.Product) (int, error) {
+	const query = `INSERT INTO product (product_name, price) VALUES ($1, $2) RETURNING id`
 	var id int
-	query, err := pr.connection.Prepare("INSERT INTO product" +
-		"(product_name, price)" +
-		" VALUES ($1, $2) RETURNING id")
-	if err != nil {
-		fmt.Println(err)
-		return 0, err
+	if err := repository.connection.QueryRowContext(ctx, query, product.Name, product.Price).Scan(&id); err != nil {
+		return 0, fmt.Errorf("insert product: %w", err)
 	}
-
-	err = query.QueryRow(product.Name, product.Price).Scan(&id)
-	if err != nil {
-		fmt.Println(err)
-		return 0, err
-	}
-
-	query.Close()
 	return id, nil
 }
- 
-func (pr *ProductRepository) GetProductByID(id_product int) (*model.Product, error) {
-	query, err := pr.connection.Prepare("SELECT * FROM product WHERE id = $1")
-	if err != nil {
-		fmt.Println(err)
-		return nil, err
-	}
 
-	var productObj model.Product
-
-	err = query.QueryRow(id_product).Scan(
-		&productObj.ID,
-		&productObj.Name,
-		&productObj.Price,
-	)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, nil
+func (repository *ProductRepository) GetProductByID(ctx context.Context, id int) (*model.Product, error) {
+	const query = `SELECT id, product_name, price FROM product WHERE id = $1`
+	var product model.Product
+	if err := repository.connection.QueryRowContext(ctx, query, id).Scan(&product.ID, &product.Name, &product.Price); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrProductNotFound
 		}
-		return nil, err
+		return nil, fmt.Errorf("query product %d: %w", id, err)
 	}
-
-	query.Close()
-	return &productObj, nil
+	return &product, nil
 }

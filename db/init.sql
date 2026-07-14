@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS product (
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    product_name VARCHAR(255) NOT NULL CHECK (BTRIM(product_name) <> ''),
+    price DOUBLE PRECISION NOT NULL CHECK (price > 0 AND price < 'Infinity'::DOUBLE PRECISION)
+);

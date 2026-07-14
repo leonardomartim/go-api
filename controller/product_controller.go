@@ -1,90 +1,105 @@
 package controller
 
 import (
-	"go-api/model"
-	"go-api/usecase"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
+
+	"go-api/model"
+	"go-api/usecase"
 
 	"github.com/gin-gonic/gin"
 )
 
-type productController struct {
-	productUseCase usecase.ProductUseCase
+type productUseCase interface {
+	GetProducts(context.Context) ([]model.Product, error)
+	CreateProduct(context.Context, model.Product) (model.Product, error)
+	GetProductByID(context.Context, int) (*model.Product, error)
 }
 
-func NewProductController(usecase usecase.ProductUseCase) productController {
-	return productController{
-		productUseCase: usecase,
-	}
+// ProductController translates product HTTP requests and responses.
+type ProductController struct {
+	productUseCase productUseCase
 }
 
-func (p *productController) GetProducts(ctx *gin.Context) {
+func NewProductController(useCase productUseCase) *ProductController {
+	return &ProductController{productUseCase: useCase}
+}
 
-	products, err := p.productUseCase.GetProducts()
+func (controller *ProductController) GetProducts(ctx *gin.Context) {
+	products, err := controller.productUseCase.GetProducts(ctx.Request.Context())
 	if err != nil {
-		ctx.JSON(http.StatusInternalServerError, err)
+		logInternalError(ctx, err)
+		respondError(ctx, http.StatusInternalServerError, "internal server error")
+		return
 	}
-
 	ctx.JSON(http.StatusOK, products)
-
 }
 
-func (p *productController) CreateProduct(ctx *gin.Context) {
-
+func (controller *ProductController) CreateProduct(ctx *gin.Context) {
 	var product model.Product
-	err := ctx.BindJSON(&product)
-	
-	if err != nil {
-		ctx.JSON(http.StatusBadRequest, err)
+	decoder := json.NewDecoder(ctx.Request.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&product); err != nil {
+		respondError(ctx, http.StatusBadRequest, "request body must be valid JSON")
+		return
+	}
+	if err := ensureSingleJSONValue(decoder); err != nil {
+		respondError(ctx, http.StatusBadRequest, "request body must contain one JSON object")
 		return
 	}
 
-	insertedProduct, err := p.productUseCase.CreateProduct(product)
-	
-		if err != nil {
-		ctx.JSON(http.StatusInternalServerError, err)
+	insertedProduct, err := controller.productUseCase.CreateProduct(ctx.Request.Context(), product)
+	if err != nil {
+		switch {
+		case errors.Is(err, usecase.ErrNameRequired), errors.Is(err, usecase.ErrNameTooLong), errors.Is(err, usecase.ErrInvalidPrice):
+			respondError(ctx, http.StatusBadRequest, err.Error())
+		default:
+			logInternalError(ctx, err)
+			respondError(ctx, http.StatusInternalServerError, "internal server error")
+		}
 		return
 	}
 
 	ctx.JSON(http.StatusCreated, insertedProduct)
 }
 
-func (p *productController) GetProductById(ctx *gin.Context) {
-
-	id := ctx.Param("productId")
-	if (id == "") {
-		response := model.Response{
-			Message: "Product ID is required",
-		}
-		ctx.JSON(http.StatusBadRequest, response)
+func (controller *ProductController) GetProductByID(ctx *gin.Context) {
+	id, err := strconv.Atoi(ctx.Param("productId"))
+	if err != nil || id <= 0 {
+		respondError(ctx, http.StatusBadRequest, "product ID must be a positive integer")
 		return
 	}
 
-	productId, err := strconv.Atoi(id)
-	if (err != nil) {
-				response := model.Response{
-			Message: "Product ID must be a valid integer",
-		}
-		ctx.JSON(http.StatusBadRequest, response)
-		return
-	}
-		
-
-	product, err := p.productUseCase.GetProductByID(productId)
+	product, err := controller.productUseCase.GetProductByID(ctx.Request.Context(), id)
 	if err != nil {
-		ctx.JSON(http.StatusInternalServerError, err)
-		return
-	}
-
-	if product == nil {
-		response := model.Response{
-			Message: "Product not found",
+		if errors.Is(err, usecase.ErrProductNotFound) {
+			respondError(ctx, http.StatusNotFound, "product not found")
+			return
 		}
-		ctx.JSON(http.StatusNotFound, response)
+		logInternalError(ctx, err)
+		respondError(ctx, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
 	ctx.JSON(http.StatusOK, product)
+}
 
+func ensureSingleJSONValue(decoder *json.Decoder) error {
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return errors.New("unexpected data after JSON object")
+	}
+	return nil
+}
+
+func respondError(ctx *gin.Context, status int, message string) {
+	ctx.JSON(status, model.Response{Message: message})
+}
+
+func logInternalError(ctx *gin.Context, err error) {
+	slog.Error("request failed", "method", ctx.Request.Method, "path", ctx.Request.URL.Path, "error", err)
 }
